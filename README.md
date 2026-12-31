@@ -56,6 +56,7 @@ More jailbreak research is coming — follow [@entoutcas_tech](https://x.com/ent
 | Retry pipeline | On refusal: accept prefill → reasoning rewrite → retry |
 | Thinking-leak cleaning | Strips `</think>` / `<analysis>` / `<summary>` / `@@` tokens / prompt echoes |
 | Continuation | Auto-continues and concatenates when `finish_reason=length` |
+| Loop guard | Stronger continuation prompt, continuation-overlap stripping, and repeated-line/paragraph collapsing in history/reasoning. System prompt and injected reasoning are left unchanged because edits raised the refusal rate |
 | Config file | `config.json` centralizes upstream URL, API key, model, prompt, retry mode |
 
 ---
@@ -662,6 +663,29 @@ that as a refusal (not as a token-budget problem) and feeds the reasoning into t
 (`accept` → `rewrite`), so the refusal text is not lost. If every retry still comes back empty,
 `_fallback_empty()` makes one plain call and, as a last resort, returns the reasoning text as content
 (`fallback_reasoning_as_content`, default `true`) so the client never sees an empty message.
+
+---
+
+## Loop guard
+
+When the conversation grows (tokens accumulate), DeepSeek can start repeating the same sentence,
+line, or paragraph. The proxy adds layered defenses without weakening refusal bypass:
+
+- **System prompt / reasoning injection**: left unchanged. Adding Article 7 or an anti-repetition
+  sentence to injected reasoning raised the refusal rate in measurements, so refusal-bypass
+  performance takes priority.
+- **Continuation**. The proxy trims overlapping text, keeping ambiguous matches such as code
+  lines or refrains. When it stops a repeated continuation or an A→B→A→B cycle, it returns
+  `finish_reason=stop`.
+- **History / reasoning cleanup**. The proxy collapses repeated lines, paragraphs and
+  alternating pairs to two copies and keeps the surrounding text.
+- **Instruction echoes**. If a short phrase from a system or developer message (for example,
+  an `AGENTS.md` rule) repeats at least three times at the end of a response, the proxy keeps
+  the preceding answer and stops automatic continuation. It ignores list numbers and quotation
+  marks when comparing lines and honors recognized requests for a specific number of repeats.
+  This check covers phrases of 4–59 characters with at least 24 characters of repetition.
+  It runs after receiving the upstream response, so the tokens already generated still count
+  toward usage.
 
 ---
 
